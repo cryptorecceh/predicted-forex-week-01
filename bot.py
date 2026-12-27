@@ -177,7 +177,9 @@ def main():
         opening = held_usd == 0 or (delta_usd > 0) == (held_usd > 0)
         if opening and abs(delta_usd) > ORDER_CHUNK * equity:
             delta_usd = ORDER_CHUNK * equity if delta_usd > 0 else -ORDER_CHUNK * equity
-        qty = abs(delta_usd) / usd_value[base]
+        # MASSIVE_FX lists qty_increment 1: whole base-currency units
+        # only (a fractional qty is refused with HTTP 422).
+        qty = max(1, round(abs(delta_usd) / usd_value[base]))
         side = "buy" if delta_usd > 0 else "sell"
         state["counter"] = int(state.get("counter", 0)) + 1
         tag = f"mf1.{commit8 or 'dryrun00'}.{state['counter']}"
@@ -188,7 +190,7 @@ def main():
             "side": side,
             "type": "market",
             "time_in_force": "day",
-            "qty": f"{qty:.4f}",
+            "qty": str(qty),
         }
         print(f"  {symbol:20s} {side:4s} qty={qty:.2f} (~${abs(delta_usd):,.0f}) "
               f"target={targets[symbol]:+.3f}x tag={tag}")
@@ -202,7 +204,14 @@ def main():
                   f"filled={placed.get('filled_qty')}")
             sent += 1
         except Exception as exc:  # never retry blind in the same tick
-            print(f"    -> order failed, will re-check next tick: {exc}")
+            detail = ""
+            body = getattr(exc, "read", None)
+            if body is not None:
+                try:
+                    detail = " " + body().decode()[:200]
+                except Exception:
+                    pass
+            print(f"    -> order failed, will re-check next tick: {exc}{detail}")
     save_state(state)
     print(f"done: {sent} order(s) sent, counter={state['counter']}")
 
